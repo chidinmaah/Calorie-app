@@ -1,911 +1,887 @@
-(function() {
+(function () {
     'use strict';
 
-    const STORAGE_KEY = 'nutriTrack';
-    const today = new Date().toISOString().split('T')[0];
+    /* ============ Constants ============ */
+    const MICROS = [
+        { key: 'vitaminA', name: 'Vitamin A', unit: 'µg', rda: 900, cat: 'vitamin' },
+        { key: 'vitaminC', name: 'Vitamin C', unit: 'mg', rda: 90, cat: 'vitamin' },
+        { key: 'vitaminD', name: 'Vitamin D', unit: 'µg', rda: 15, cat: 'vitamin' },
+        { key: 'vitaminE', name: 'Vitamin E', unit: 'mg', rda: 15, cat: 'vitamin' },
+        { key: 'vitaminK', name: 'Vitamin K', unit: 'µg', rda: 120, cat: 'vitamin' },
+        { key: 'thiamin', name: 'Vitamin B1', unit: 'mg', rda: 1.2, cat: 'vitamin' },
+        { key: 'riboflavin', name: 'Vitamin B2', unit: 'mg', rda: 1.3, cat: 'vitamin' },
+        { key: 'niacin', name: 'Vitamin B3', unit: 'mg', rda: 16, cat: 'vitamin' },
+        { key: 'vitaminB6', name: 'Vitamin B6', unit: 'mg', rda: 1.3, cat: 'vitamin' },
+        { key: 'folate', name: 'Folate (B9)', unit: 'µg', rda: 400, cat: 'vitamin' },
+        { key: 'vitaminB12', name: 'Vitamin B12', unit: 'µg', rda: 2.4, cat: 'vitamin' },
+        { key: 'calcium', name: 'Calcium', unit: 'mg', rda: 1000, cat: 'mineral' },
+        { key: 'iron', name: 'Iron', unit: 'mg', rda: 18, cat: 'mineral' },
+        { key: 'magnesium', name: 'Magnesium', unit: 'mg', rda: 400, cat: 'mineral' },
+        { key: 'phosphorus', name: 'Phosphorus', unit: 'mg', rda: 700, cat: 'mineral' },
+        { key: 'potassium', name: 'Potassium', unit: 'mg', rda: 3400, cat: 'mineral' },
+        { key: 'zinc', name: 'Zinc', unit: 'mg', rda: 11, cat: 'mineral' },
+        { key: 'copper', name: 'Copper', unit: 'mg', rda: 0.9, cat: 'mineral' },
+        { key: 'manganese', name: 'Manganese', unit: 'mg', rda: 2.3, cat: 'mineral' },
+        { key: 'selenium', name: 'Selenium', unit: 'µg', rda: 55, cat: 'mineral' },
+        { key: 'fiber', name: 'Fiber', unit: 'g', rda: 28, cat: 'other' },
+        { key: 'sugar', name: 'Sugar', unit: 'g', rda: 50, cat: 'other' },
+    ];
 
-    const defaultGoals = {
-        calories: 2000,
-        protein: 150,
-        carbs: 250,
-        fat: 65,
-        sugar: 50,
-        fiber: 30,
-        sodium: 2300
-    };
+    const MEALS = [
+        { key: 'breakfast', name: 'Breakfast', icon: '🌅' },
+        { key: 'lunch', name: 'Lunch', icon: '☀️' },
+        { key: 'dinner', name: 'Dinner', icon: '🌙' },
+        { key: 'snacks', name: 'Snacks', icon: '🍎' },
+    ];
 
-    let state = {
-        goals: { ...defaultGoals },
-        entries: {},
-        settings: {
-            unit: 'metric',
-            fastingGoal: 16
-        },
-        snackPresets: []
-    };
+    const MOODS = ['', '😫', '😔', '😐', '🙂', '😄'];
+    const MOOD_LABELS = ['', 'Terrible', 'Bad', 'Okay', 'Good', 'Great'];
 
-    let currentTab = 'dashboard';
-    let selectedMood = null;
+    const USERS_KEY = 'nt_users';
+    const SESSION_KEY = 'nt_session';
+    const dataPrefix = 'nt_data_';
+
+    /* ============ State ============ */
+    let currentUser = null;          // { name, email, password }
+    let userData = null;             // { profile, goals, entries }
+    let selectedDate = new Date();
+    let authMode = 'login';
+    let microFilter = 'all';
     let selectedIntensity = 'medium';
-    let selectedActivity = 'cardio';
-    let fastingInterval = null;
+    let onboarding = { sex: 'male', goal: 0 };
 
-    function init() {
-        loadData();
-        setupDate();
-        setupTabs();
-        setupForms();
-        setupModals();
-        setupQuickActions();
-        setupActivityButtons();
-        setupIntensityButtons();
-        setupFastingPresets();
-        setupMoodSelector();
-        setupSnackPresets();
-        setupSectionToggles();
-        updateAllDisplays();
-        startFastingTimer();
+    /* ============ Helpers ============ */
+    function $(id) { return document.getElementById(id); }
+
+    function localDateKey(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
     }
 
-    function getTodayKey() {
-        return `nutriTrack_${today}`;
-    }
-
-    function loadData() {
-        const savedData = localStorage.getItem(getTodayKey());
-        if (savedData) {
-            const data = JSON.parse(savedData);
-            state.entries = data.entries || {};
-            state.goals = { ...defaultGoals, ...data.goals };
-            state.settings = { ...state.settings, ...data.settings };
-        }
-        
-        const globalSettings = localStorage.getItem(STORAGE_KEY + '_settings');
-        if (globalSettings) {
-            state.settings = { ...state.settings, ...JSON.parse(globalSettings) };
-        }
-        
-        const presets = localStorage.getItem(STORAGE_KEY + '_presets');
-        if (presets) {
-            state.snackPresets = JSON.parse(presets);
-        }
-    }
-
-    function saveData() {
-        const data = {
-            entries: state.entries,
-            goals: state.goals,
-            settings: state.settings
-        };
-        localStorage.setItem(getTodayKey(), JSON.stringify(data));
-    }
-
-    function saveSettings() {
-        localStorage.setItem(STORAGE_KEY + '_settings', JSON.stringify(state.settings));
-    }
-
-    function savePresets() {
-        localStorage.setItem(STORAGE_KEY + '_presets', JSON.stringify(state.snackPresets));
-    }
-
-    function setupDate() {
-        const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-        document.getElementById('dateDisplay').textContent = new Date().toLocaleDateString('en-US', options);
-    }
-
-    function setupTabs() {
-        const tabs = document.querySelectorAll('.tab');
-        tabs.forEach(tab => {
-            tab.addEventListener('click', () => {
-                const tabId = tab.dataset.tab;
-                switchTab(tabId);
-            });
-        });
-    }
-
-    function switchTab(tabId) {
-        currentTab = tabId;
-        
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-        document.querySelector(`[data-tab="${tabId}"]`).classList.add('active');
-        
-        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-        document.getElementById(tabId).classList.add('active');
-        
-        updateAllDisplays();
-    }
-
-    function setupForms() {
-        document.getElementById('foodForm').addEventListener('submit', handleFoodSubmit);
-        document.getElementById('exerciseForm').addEventListener('submit', handleExerciseSubmit);
-        document.getElementById('weightForm').addEventListener('submit', handleWeightSubmit);
-        document.getElementById('measurementsForm').addEventListener('submit', handleMeasurementsSubmit);
-        document.getElementById('vitalsForm').addEventListener('submit', handleVitalsSubmit);
-        document.getElementById('modalWeightForm').addEventListener('submit', handleModalWeightSubmit);
-        document.getElementById('modalMoodForm').addEventListener('submit', handleModalMoodSubmit);
-        document.getElementById('modalExerciseForm').addEventListener('submit', handleModalExerciseSubmit);
-        document.getElementById('customSnackForm').addEventListener('submit', handleCustomSnackSubmit);
-        
-        document.getElementById('saveMood').addEventListener('click', handleSaveMood);
-        document.getElementById('startFast').addEventListener('click', startFasting);
-        document.getElementById('stopFast').addEventListener('click', stopFasting);
-        document.getElementById('addSnackBtn').addEventListener('click', () => openModal('customSnackModal'));
-    }
-
-    function setupModals() {
-        document.querySelectorAll('[data-close]').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const modalId = btn.dataset.close;
-                closeModal(modalId);
-            });
-        });
-        
-        document.querySelectorAll('.modal').forEach(modal => {
-            modal.addEventListener('click', (e) => {
-                if (e.target === modal) {
-                    modal.classList.remove('active');
-                }
-            });
-        });
-        
-        document.querySelectorAll('.add-meal-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const meal = btn.dataset.meal;
-                document.getElementById('modalMealType').value = meal;
-                openModal('foodModal');
-            });
-        });
-    }
-
-    function setupQuickActions() {
-        document.querySelectorAll('.action-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const action = btn.dataset.action;
-                switch(action) {
-                    case 'add-food':
-                        openModal('foodModal');
-                        break;
-                    case 'add-exercise':
-                        openModal('exerciseModal');
-                        break;
-                    case 'log-weight':
-                        openModal('weightModal');
-                        break;
-                    case 'log-mood':
-                        openModal('moodModal');
-                        break;
-                }
-            });
-        });
-        
-        document.getElementById('fabMain').addEventListener('click', () => {
-            openModal('foodModal');
-        });
-    }
-
-    function setupActivityButtons() {
-        document.querySelectorAll('.activity-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.activity-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                selectedActivity = btn.dataset.type;
-            });
-        });
-    }
-
-    function setupIntensityButtons() {
-        document.querySelectorAll('.intensity-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.intensity-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                selectedIntensity = btn.dataset.intensity;
-            });
-        });
-    }
-
-    function setupFastingPresets() {
-        document.querySelectorAll('.fasting-preset').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.fasting-preset').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                state.settings.fastingGoal = parseInt(btn.dataset.hours);
-                saveSettings();
-            });
-        });
-    }
-
-    function setupMoodSelector() {
-        document.querySelectorAll('.mood-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('.mood-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                selectedMood = parseInt(btn.dataset.mood);
-            });
-        });
-    }
-
-    function setupSnackPresets() {
-        document.querySelectorAll('.snack-item').forEach(item => {
-            item.addEventListener('click', () => {
-                const snack = {
-                    name: item.dataset.name,
-                    calories: parseInt(item.dataset.calories),
-                    protein: parseFloat(item.dataset.protein),
-                    carbs: parseFloat(item.dataset.carbs),
-                    fat: parseFloat(item.dataset.fat)
-                };
-                addFoodEntry(snack, 'snacks');
-            });
-        });
-        
-        renderCustomSnacks();
-    }
-
-    function setupSectionToggles() {
-        document.querySelectorAll('.section-toggle').forEach(toggle => {
-            toggle.addEventListener('click', () => {
-                const section = toggle.dataset.section;
-                const content = document.getElementById(section + 'Section');
-                toggle.classList.toggle('active');
-                if (content.style.display === 'none') {
-                    content.style.display = 'block';
-                } else {
-                    content.style.display = 'none';
-                }
-            });
-        });
-    }
-
-    function openModal(modalId) {
-        document.getElementById(modalId).classList.add('active');
-    }
-
-    function closeModal(modalId) {
-        document.getElementById(modalId).classList.remove('active');
-    }
-
-    function generateId() {
-        return Date.now().toString(36) + Math.random().toString(36).substr(2);
-    }
+    function todayKey() { return localDateKey(new Date()); }
 
     function escapeHtml(text) {
         const div = document.createElement('div');
-        div.textContent = text;
+        div.textContent = text == null ? '' : String(text);
         return div.innerHTML;
     }
 
-    function getTodayData() {
-        if (!state.entries[today]) {
-            state.entries[today] = {
-                foods: [],
-                exercises: [],
-                biometrics: {
-                    weight: null,
-                    bodyFat: null,
-                    measurements: {},
-                    bloodPressure: null,
-                    heartRate: null,
-                    sleep: null
-                },
-                mood: null,
-                fasting: {
-                    active: false,
-                    startTime: null
-                }
-            };
-        }
-        return state.entries[today];
+    function generateId() {
+        return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     }
 
-    function addFoodEntry(food, mealType = null) {
-        const todayData = getTodayData();
-        const entry = {
-            id: generateId(),
-            name: food.name,
-            calories: food.calories || 0,
-            protein: food.protein || 0,
-            carbs: food.carbs || 0,
-            fat: food.fat || 0,
-            sugar: food.sugar || 0,
-            fiber: food.fiber || 0,
-            sodium: food.sodium || 0,
-            mealType: mealType || document.getElementById('modalMealType')?.value || 'snacks',
-            timestamp: Date.now()
+    function showToast(msg) {
+        const t = $('toast');
+        t.textContent = msg;
+        t.classList.add('show');
+        clearTimeout(t._timer);
+        t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    /* ============ View switching ============ */
+    function showView(id) {
+        ['view-landing', 'view-auth', 'view-onboarding', 'view-app'].forEach(v => {
+            $(v).style.display = v === id ? '' : 'none';
+        });
+    }
+
+    /* ============ Storage ============ */
+    function getUsers() {
+        try { return JSON.parse(localStorage.getItem(USERS_KEY)) || []; }
+        catch (e) { return []; }
+    }
+
+    function saveUsers(users) {
+        localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    }
+
+    function loadUserData(email) {
+        try {
+            return JSON.parse(localStorage.getItem(dataPrefix + email)) || null;
+        } catch (e) { return null; }
+    }
+
+    function saveUserData() {
+        localStorage.setItem(dataPrefix + currentUser.email, JSON.stringify(userData));
+    }
+
+    function defaultGoals(profile) {
+        const cals = Math.round(profile.tdee + profile.goal);
+        return {
+            calories: cals,
+            protein: Math.round((cals * 0.3) / 4),
+            carbs: Math.round((cals * 0.4) / 4),
+            fat: Math.round((cals * 0.3) / 9),
+            water: 2000,
+            weight: profile.weight,
         };
-        
-        todayData.foods.push(entry);
-        saveData();
-        updateAllDisplays();
-        return entry;
+    }
+
+    function getDayData(dateKey) {
+        if (!userData.entries[dateKey]) {
+            userData.entries[dateKey] = {
+                foods: [],
+                exercises: [],
+                water: [],
+                biometrics: {},
+                mood: null,
+            };
+        }
+        return userData.entries[dateKey];
+    }
+
+    function currentDay() { return getDayData(localDateKey(selectedDate)); }
+
+    function calculateTotals(day) {
+        const totals = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+        MICROS.forEach(m => { totals[m.key] = 0; });
+        (day.foods || []).forEach(f => {
+            totals.calories += f.calories || 0;
+            totals.protein += f.protein || 0;
+            totals.carbs += f.carbs || 0;
+            totals.fat += f.fat || 0;
+            MICROS.forEach(m => { totals[m.key] += f[m.key] || 0; });
+        });
+        return totals;
+    }
+
+    function dayBurned(day) {
+        return (day.exercises || []).reduce((s, e) => s + (e.calories || 0), 0);
+    }
+
+    function dayWater(day) {
+        return (day.water || []).reduce((s, w) => s + (w.amount || 0), 0);
+    }
+
+    /* ============ Auth ============ */
+    function setAuthMode(mode) {
+        authMode = mode;
+        $('tabLogin').classList.toggle('active', mode === 'login');
+        $('tabSignup').classList.toggle('active', mode === 'signup');
+        $('signupNameField').style.display = mode === 'signup' ? '' : 'none';
+        $('authSubmit').textContent = mode === 'login' ? 'Log In' : 'Create Account';
+        $('authSwitch').innerHTML = mode === 'login'
+            ? `Don't have an account? <button data-auth-open="signup">Sign Up</button>`
+            : `Already have an account? <button data-auth-open="login">Log In</button>`;
+        $('authError').style.display = 'none';
+    }
+
+    function openAuth(mode) {
+        setAuthMode(mode);
+        showView('view-auth');
+    }
+
+    function handleAuthSubmit(e) {
+        e.preventDefault();
+        const name = $('authName').value.trim();
+        const email = $('authEmail').value.trim().toLowerCase();
+        const password = $('authPassword').value;
+        const err = $('authError');
+
+        if (!email || !password) {
+            err.textContent = 'Please fill in all fields.';
+            err.style.display = 'block';
+            return;
+        }
+
+        const users = getUsers();
+        const existing = users.find(u => u.email === email);
+
+        if (authMode === 'signup') {
+            if (!name) {
+                err.textContent = 'Please enter your name.';
+                err.style.display = 'block';
+                return;
+            }
+            if (password.length < 4) {
+                err.textContent = 'Password must be at least 4 characters.';
+                err.style.display = 'block';
+                return;
+            }
+            if (existing) {
+                err.textContent = 'An account with this email already exists.';
+                err.style.display = 'block';
+                return;
+            }
+            const user = { name, email, password };
+            users.push(user);
+            saveUsers(users);
+            currentUser = user;
+            showView('view-onboarding');
+            $('onboardingForm').reset();
+            return;
+        }
+
+        // login
+        if (!existing || existing.password !== password) {
+            err.textContent = 'Invalid email or password.';
+            err.style.display = 'block';
+            return;
+        }
+        currentUser = existing;
+        userData = loadUserData(email);
+        if (!userData) {
+            showView('view-onboarding');
+            return;
+        }
+        finishLogin();
+    }
+
+    function finishLogin() {
+        localStorage.setItem(SESSION_KEY, currentUser.email);
+        showView('view-app');
+        $('authForm').reset();
+        setupAppUI();
+        renderAll();
+    }
+
+    function handleOnboarding(e) {
+        e.preventDefault();
+        const age = parseInt($('obAge').value);
+        const height = parseInt($('obHeight').value);
+        const weight = parseFloat($('obWeight').value);
+        const activity = parseFloat($('obActivity').value);
+
+        if (!age || !height || !weight) {
+            showToast('Please fill in all fields');
+            return;
+        }
+
+        // Mifflin-St Jeor
+        const sexFactor = onboarding.sex === 'male' ? 5 : -161;
+        const bmr = 10 * weight + 6.25 * height - 5 * age + sexFactor;
+        const tdee = Math.round(bmr * activity);
+
+        const profile = {
+            name: currentUser.name,
+            email: currentUser.email,
+            sex: onboarding.sex,
+            age, height, weight, activity,
+            goal: onboarding.goal,
+            tdee,
+        };
+
+        userData = {
+            profile,
+            goals: defaultGoals(profile),
+            entries: {},
+        };
+        saveUserData();
+        finishLogin();
+    }
+
+    function logout() {
+        localStorage.removeItem(SESSION_KEY);
+        currentUser = null;
+        userData = null;
+        showView('view-landing');
+    }
+
+    /* ============ Navigation ============ */
+    function switchSection(sectionId) {
+        document.querySelectorAll('.nav-item[data-section]').forEach(n => {
+            n.classList.toggle('active', n.dataset.section === sectionId);
+        });
+        document.querySelectorAll('.section').forEach(s => {
+            s.style.display = s.id === 'section-' + sectionId ? '' : 'none';
+        });
+        if (sectionId === 'settings') renderSettings();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function setDate(d) {
+        selectedDate = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        renderAll();
+    }
+
+    function updateDateLabel() {
+        const key = localDateKey(selectedDate);
+        const today = todayKey();
+        const label = key === today ? 'Today' : selectedDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+        $('dateLabel').textContent = label;
+        $('dashDate').textContent = key === today ? "Today's overview" : 'Overview for ' + label;
+    }
+
+    /* ============ App setup ============ */
+    function setupAppUI() {
+        $('userAvatar').textContent = (currentUser.name || '?').charAt(0).toUpperCase();
+    }
+
+    function renderAll() {
+        updateDateLabel();
+        renderDashboard();
+        renderDiary();
+        renderMicros();
+        renderWater();
+        renderExercise();
+        renderBody();
+        renderMood();
+        renderTrends();
+    }
+
+    /* ============ Dashboard ============ */
+    function renderDashboard() {
+        const day = currentDay();
+        const totals = calculateTotals(day);
+        const burned = dayBurned(day);
+        const water = dayWater(day);
+        const g = userData.goals;
+
+        const consumed = totals.calories;
+        const remaining = g.calories - consumed + burned;
+
+        $('energyGoal').textContent = g.calories + ' kcal';
+        $('energyConsumed').textContent = consumed + ' kcal';
+        $('energyBurned').textContent = burned + ' kcal';
+        $('energyRemaining').textContent = remaining;
+        const rem2 = $('energyRemaining2');
+        rem2.textContent = (remaining >= 0 ? '' : '') + remaining + ' kcal';
+        rem2.classList.toggle('over', remaining < 0);
+
+        // ring
+        const ring = $('energyRing');
+        const circumference = 2 * Math.PI * 66;
+        ring.style.strokeDasharray = circumference;
+        const pct = Math.min(consumed / g.calories, 1);
+        ring.style.strokeDashoffset = circumference - pct * circumference;
+        ring.classList.toggle('over', consumed > g.calories);
+
+        // macros
+        const setMacro = (valId, goalId, barId, val, goal) => {
+            $(valId).textContent = Math.round(val);
+            $(goalId).textContent = Math.round(goal);
+            $(barId).style.width = Math.min((val / goal) * 100, 100) + '%';
+        };
+        setMacro('dashProtein', 'dashProteinGoal', 'dashProteinBar', totals.protein, g.protein);
+        setMacro('dashCarbs', 'dashCarbsGoal', 'dashCarbsBar', totals.carbs, g.carbs);
+        setMacro('dashFat', 'dashFatGoal', 'dashFatBar', totals.fat, g.fat);
+
+        // water
+        $('dashWater').textContent = water;
+        $('dashWaterGoal').textContent = g.water;
+        $('dashWaterBar').style.width = Math.min((water / g.water) * 100, 100) + '%';
+
+        // quick stats
+        const b = day.biometrics || {};
+        $('qsWeight').textContent = b.weight ? b.weight : '--';
+        $('qsBurned').textContent = burned;
+        $('qsMood').textContent = day.mood ? MOODS[day.mood.level] : '--';
+    }
+
+    /* ============ Diary ============ */
+    function renderDiary() {
+        const day = currentDay();
+        const foods = day.foods || [];
+        const container = $('mealContainer');
+        container.innerHTML = '';
+
+        MEALS.forEach(meal => {
+            const mealFoods = foods.filter(f => f.meal === meal.key);
+            const mealCal = mealFoods.reduce((s, f) => s + (f.calories || 0), 0);
+
+            const card = document.createElement('div');
+            card.className = 'meal-card';
+
+            let itemsHtml = '';
+            if (mealFoods.length === 0) {
+                itemsHtml = '<div class="meal-items"><p class="empty-meal">No items logged</p></div>';
+            } else {
+                itemsHtml = '<div class="meal-items">' + mealFoods.map(f => {
+                    const micros = MICROS.filter(m => f[m.key]).map(m => f[m.key] + m.unit).join(' · ');
+                    return `
+                        <div class="meal-item">
+                            <div style="flex:1;">
+                                <div class="fi-name">${escapeHtml(f.name)}</div>
+                                <div class="fi-macros">P ${f.protein}g · C ${f.carbs}g · F ${f.fat}g${micros ? ' · ' + micros : ''}</div>
+                            </div>
+                            <span class="fi-cal">${f.calories} kcal</span>
+                            <button class="fi-del" data-del-food="${f.id}">&times;</button>
+                        </div>`;
+                }).join('') + '</div>';
+            }
+
+            card.innerHTML = `
+                <div class="meal-card-head">
+                    <span class="meal-icon">${meal.icon}</span>
+                    <span class="meal-name">${meal.name}</span>
+                    <span class="meal-cal">${mealCal} kcal</span>
+                </div>
+                ${itemsHtml}
+                <button class="meal-add" data-add-meal="${meal.key}">+ Add ${meal.name}</button>`;
+            container.appendChild(card);
+        });
+    }
+
+    /* ============ Micros ============ */
+    function renderMicros() {
+        const day = currentDay();
+        const totals = calculateTotals(day);
+
+        // categories
+        const cats = [
+            { key: 'all', label: 'All' },
+            { key: 'vitamin', label: 'Vitamins' },
+            { key: 'mineral', label: 'Minerals' },
+            { key: 'other', label: 'Other' },
+        ];
+        $('microCategories').innerHTML = cats.map(c =>
+            `<button class="micro-cat ${c.key === microFilter ? 'active' : ''}" data-micro-cat="${c.key}">${c.label}</button>`
+        ).join('');
+
+        const list = MICROS.filter(m => microFilter === 'all' || m.cat === microFilter);
+
+        let met = 0;
+        $('microList').innerHTML = list.map(m => {
+            const val = totals[m.key] || 0;
+            const pct = Math.min((val / m.rda) * 100, 100);
+            if (val >= m.rda) met++;
+            const fillClass = pct >= 100 ? 'micro-fill-good' : (pct >= 50 ? 'micro-fill-mid' : 'micro-fill-low');
+            return `
+                <div class="micro-row">
+                    <span class="name">${m.name}</span>
+                    <div class="bar"><div class="fill ${fillClass}" style="width:${pct}%"></div></div>
+                    <span class="val"><span class="pct">${Math.round(val)}</span> / ${m.rda} ${m.unit}</span>
+                </div>`;
+        }).join('');
+
+        $('microTotal').textContent = list.length;
+        $('microMetCount').textContent = met;
+    }
+
+    /* ============ Water ============ */
+    function renderWater() {
+        const day = currentDay();
+        const water = dayWater(day);
+        const g = userData.goals;
+
+        $('waterTotal').textContent = water;
+        $('waterGoal').textContent = g.water;
+        $('waterBar').style.width = Math.min((water / g.water) * 100, 100) + '%';
+
+        const list = $('waterLogList');
+        const logs = (day.water || []).slice().reverse();
+        if (logs.length === 0) {
+            list.innerHTML = '<p class="empty-meal" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:16px;text-align:center;">No water logged yet</p>';
+        } else {
+            list.innerHTML = logs.map(w => `
+                <div class="water-log-item">
+                    <span class="amt">+${w.amount} ml</span>
+                    <span class="time">${new Date(w.time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>
+                    <button class="del" data-del-water="${w.id}">&times;</button>
+                </div>`).join('');
+        }
+    }
+
+    /* ============ Exercise ============ */
+    function renderExercise() {
+        const day = currentDay();
+        const exercises = day.exercises || [];
+        const burned = dayBurned(day);
+        const minutes = exercises.reduce((s, e) => s + (e.duration || 0), 0);
+
+        $('exBurned').textContent = burned;
+        $('exMinutes').textContent = minutes;
+        $('exCount').textContent = exercises.length;
+
+        const list = $('exerciseList');
+        if (exercises.length === 0) {
+            list.innerHTML = '<p class="empty-meal" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-md);padding:20px;text-align:center;">No exercises logged yet</p>';
+        } else {
+            list.innerHTML = exercises.slice().reverse().map(e => `
+                <div class="entry-item">
+                    <div class="e-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.5 6.5 17.5 17.5M6.5 17.5 17.5 6.5"/></svg></div>
+                    <div class="e-info">
+                        <div class="e-name">${escapeHtml(e.name)}</div>
+                        <div class="e-detail">${e.duration} min · ${e.intensity}</div>
+                    </div>
+                    <span class="e-val">${e.calories} kcal</span>
+                    <button class="e-del" data-del-exercise="${e.id}">&times;</button>
+                </div>`).join('');
+        }
+    }
+
+    /* ============ Body ============ */
+    function renderBody() {
+        const day = currentDay();
+        const b = day.biometrics || {};
+        $('bodyWeight').textContent = b.weight || '--';
+        $('bioBodyFat').value = b.bodyFat || '';
+        $('bioWaist').value = b.waist || '';
+        $('bioHeartRate').value = b.heartRate || '';
+        $('bioSys').value = b.sys || '';
+        $('bioDia').value = b.dia || '';
+        $('bioSleep').value = b.sleep || '';
+    }
+
+    /* ============ Mood ============ */
+    function renderMood() {
+        const day = currentDay();
+        const mood = day.mood;
+        document.querySelectorAll('#moodSelector .mood-btn').forEach(btn => {
+            btn.classList.toggle('active', mood && parseInt(btn.dataset.mood) === mood.level);
+        });
+        const display = $('moodDisplay');
+        if (mood) {
+            display.innerHTML = `
+                <div style="display:flex;align-items:center;gap:12px;background:var(--bg);border-radius:var(--radius-md);padding:14px;">
+                    <span style="font-size:28px;">${MOODS[mood.level]}</span>
+                    <div>
+                        <div style="font-weight:600;">Feeling ${MOOD_LABELS[mood.level]}</div>
+                        <div style="font-size:12px;color:var(--muted);">${new Date(mood.time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${mood.notes ? ' · ' + escapeHtml(mood.notes) : ''}</div>
+                    </div>
+                </div>`;
+        } else {
+            display.innerHTML = '';
+        }
+    }
+
+    /* ============ Trends ============ */
+    function renderTrends() {
+        const chart = $('calorieChart');
+        const days = [];
+        for (let i = 6; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const key = localDateKey(d);
+            const day = userData.entries[key];
+            const cal = day ? calculateTotals(day).calories : 0;
+            days.push({ key, cal, label: d.toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 1) });
+        }
+
+        const max = Math.max(...days.map(d => d.cal), userData.goals.calories, 1);
+        chart.innerHTML = days.map(d => {
+            const h = d.cal > 0 ? Math.max((d.cal / max) * 140, 6) : 4;
+            const over = d.cal > userData.goals.calories;
+            return `
+                <div class="bar-col">
+                    <span class="cal">${d.cal || ''}</span>
+                    <div class="bar ${over ? 'over' : ''}" style="height:${h}px;"></div>
+                    <span class="day">${d.label}</span>
+                </div>`;
+        }).join('');
+
+        // weekly summary
+        let totalCal = 0, calDays = 0, workouts = 0, sleepTotal = 0, sleepDays = 0, waterHits = 0;
+        days.forEach(d => {
+            const day = userData.entries[d.key];
+            if (!day) return;
+            const cal = calculateTotals(day).calories;
+            if (cal > 0) { totalCal += cal; calDays++; }
+            workouts += (day.exercises || []).length;
+            const b = day.biometrics || {};
+            if (b.sleep) { sleepTotal += b.sleep; sleepDays++; }
+            if (dayWater(day) >= userData.goals.water) waterHits++;
+        });
+
+        $('trendAvgCal').textContent = calDays ? Math.round(totalCal / calDays) + ' kcal' : '--';
+        $('trendWorkouts').textContent = workouts;
+        $('trendSleep').textContent = sleepDays ? (sleepTotal / sleepDays).toFixed(1) + ' hrs' : '--';
+        $('trendWater').textContent = waterHits + '/7';
+
+        // weight progress
+        const today = userData.entries[days[6].key];
+        const first = userData.entries[days[0].key];
+        const curW = today && today.biometrics && today.biometrics.weight;
+        const startW = first && first.biometrics && first.biometrics.weight;
+        $('trendWeightCur').textContent = curW ? curW + ' kg' : '--';
+        $('trendWeightStart').textContent = startW ? startW + ' kg' : '--';
+        if (curW && startW) {
+            const diff = Math.round((curW - startW) * 10) / 10;
+            $('trendWeightChange').textContent = (diff > 0 ? '+' : '') + diff + ' kg';
+            $('trendWeightChange').style.color = diff > 0 ? 'var(--danger)' : 'var(--success)';
+        } else {
+            $('trendWeightChange').textContent = '--';
+            $('trendWeightChange').style.color = '';
+        }
+    }
+
+    /* ============ Settings ============ */
+    function renderSettings() {
+        $('goalCalories').value = userData.goals.calories;
+        $('goalProtein').value = userData.goals.protein;
+        $('goalCarbs').value = userData.goals.carbs;
+        $('goalFat').value = userData.goals.fat;
+        $('goalWater').value = userData.goals.water;
+        $('goalWeight').value = userData.goals.weight || '';
+        $('settingsName').textContent = currentUser.name;
+        $('settingsEmail').textContent = currentUser.email;
+    }
+
+    /* ============ Actions ============ */
+    function addWater(amount) {
+        const day = currentDay();
+        day.water.push({ id: generateId(), amount, time: Date.now() });
+        saveUserData();
+        renderAll();
+        showToast(`+${amount} ml water`);
     }
 
     function handleFoodSubmit(e) {
         e.preventDefault();
-        
-        const name = document.getElementById('modalFoodName').value.trim();
-        const calories = parseInt(document.getElementById('modalFoodCalories').value) || 0;
-        const protein = parseFloat(document.getElementById('modalFoodProtein').value) || 0;
-        const carbs = parseFloat(document.getElementById('modalFoodCarbs').value) || 0;
-        const fat = parseFloat(document.getElementById('modalFoodFat').value) || 0;
-        const sugar = parseFloat(document.getElementById('modalFoodSugar').value) || 0;
-        const fiber = parseFloat(document.getElementById('modalFoodFiber').value) || 0;
-        const sodium = parseFloat(document.getElementById('modalFoodSodium').value) || 0;
-        const mealType = document.getElementById('modalMealType').value;
-        
-        if (name && calories > 0) {
-            addFoodEntry({ name, calories, protein, carbs, fat, sugar, fiber, sodium }, mealType);
-            e.target.reset();
-            closeModal('foodModal');
-        }
+        const name = $('foodName').value.trim();
+        const calories = parseInt($('foodCal').value) || 0;
+        if (!name || calories <= 0) return;
+
+        const food = {
+            id: generateId(),
+            name,
+            calories,
+            meal: $('foodMeal').value,
+            serving: $('foodServing').value.trim(),
+            protein: parseFloat($('foodProtein').value) || 0,
+            carbs: parseFloat($('foodCarbs').value) || 0,
+            fat: parseFloat($('foodFat').value) || 0,
+        };
+        MICROS.forEach(m => {
+            food[m.key] = parseFloat($('foodMicro_' + m.key).value) || 0;
+        });
+
+        currentDay().foods.push(food);
+        saveUserData();
+        renderAll();
+        closeModal('foodModal');
+        showToast('Food added');
     }
 
     function handleExerciseSubmit(e) {
         e.preventDefault();
-        
-        const todayData = getTodayData();
-        const entry = {
+        const name = $('exName').value.trim();
+        const duration = parseInt($('exDuration').value) || 0;
+        const calories = parseInt($('exCal').value) || 0;
+        if (!name || duration <= 0) return;
+
+        currentDay().exercises.push({
             id: generateId(),
-            name: document.getElementById('exerciseName').value.trim(),
-            type: selectedActivity,
-            duration: parseInt(document.getElementById('exerciseDuration').value) || 0,
-            calories: parseInt(document.getElementById('exerciseCalories').value) || 0,
+            name, duration, calories,
             intensity: selectedIntensity,
-            timestamp: Date.now()
-        };
-        
-        if (entry.name && entry.duration > 0) {
-            todayData.exercises.push(entry);
-            saveData();
-            e.target.reset();
-            updateAllDisplays();
-        }
+            time: Date.now(),
+        });
+        saveUserData();
+        renderAll();
+        closeModal('exerciseModal');
+        showToast('Exercise logged');
     }
 
     function handleWeightSubmit(e) {
         e.preventDefault();
-        const weight = parseFloat(document.getElementById('weightInput').value);
-        if (weight > 0) {
-            logWeight(weight);
-            e.target.reset();
-        }
+        const w = parseFloat($('weightInput').value);
+        if (!w || w <= 0) return;
+        currentDay().biometrics.weight = w;
+        saveUserData();
+        renderAll();
+        $('weightInput').value = '';
+        showToast('Weight logged');
     }
 
-    function handleModalWeightSubmit(e) {
+    function handleBiometricsSubmit(e) {
         e.preventDefault();
-        const weight = parseFloat(document.getElementById('modalWeight').value);
-        if (weight > 0) {
-            logWeight(weight);
-            closeModal('weightModal');
-        }
+        const b = currentDay().biometrics;
+        b.bodyFat = parseFloat($('bioBodyFat').value) || null;
+        b.waist = parseFloat($('bioWaist').value) || null;
+        b.heartRate = parseInt($('bioHeartRate').value) || null;
+        b.sys = parseInt($('bioSys').value) || null;
+        b.dia = parseInt($('bioDia').value) || null;
+        b.sleep = parseFloat($('bioSleep').value) || null;
+        saveUserData();
+        renderAll();
+        showToast('Biometrics saved');
     }
 
-    function logWeight(weight) {
-        const todayData = getTodayData();
-        todayData.biometrics.weight = weight;
-        todayData.biometrics.weightTimestamp = Date.now();
-        saveData();
-        updateAllDisplays();
-    }
-
-    function handleMeasurementsSubmit(e) {
+    function handleGoalsSubmit(e) {
         e.preventDefault();
-        const todayData = getTodayData();
-        
-        todayData.biometrics.bodyFat = parseFloat(document.getElementById('bodyFat').value) || null;
-        todayData.biometrics.measurements = {
-            waist: parseFloat(document.getElementById('waist').value) || null,
-            chest: parseFloat(document.getElementById('chest').value) || null,
-            arms: parseFloat(document.getElementById('arms').value) || null,
-            thighs: parseFloat(document.getElementById('thighs').value) || null
-        };
-        
-        saveData();
-        updateAllDisplays();
+        userData.goals.calories = parseInt($('goalCalories').value) || userData.goals.calories;
+        userData.goals.protein = parseInt($('goalProtein').value) || 0;
+        userData.goals.carbs = parseInt($('goalCarbs').value) || 0;
+        userData.goals.fat = parseInt($('goalFat').value) || 0;
+        userData.goals.water = parseInt($('goalWater').value) || 2000;
+        userData.goals.weight = parseFloat($('goalWeight').value) || userData.goals.weight;
+        saveUserData();
+        renderAll();
+        showToast('Goals saved');
     }
 
-    function handleVitalsSubmit(e) {
-        e.preventDefault();
-        const todayData = getTodayData();
-        
-        const systolic = parseInt(document.getElementById('bpSystolic').value);
-        const diastolic = parseInt(document.getElementById('bpDiastolic').value);
-        if (systolic && diastolic) {
-            todayData.biometrics.bloodPressure = { systolic, diastolic };
-        }
-        
-        todayData.biometrics.heartRate = parseInt(document.getElementById('heartRate').value) || null;
-        todayData.biometrics.sleep = parseFloat(document.getElementById('sleepHours').value) || null;
-        
-        saveData();
-        updateAllDisplays();
-    }
+    /* ============ Modal ============ */
+    function openModal(id) { $(id).classList.add('active'); }
+    function closeModal(id) { $(id).classList.remove('active'); }
 
-    function handleModalMoodSubmit(e) {
-        e.preventDefault();
-        if (selectedMood) {
-            const notes = document.getElementById('modalMoodNotes').value.trim();
-            logMood(selectedMood, notes);
-            closeModal('moodModal');
-        }
-    }
+    /* ============ Event delegation ============ */
+    function setupGlobalEvents() {
+        // auth open buttons (landing)
+        document.querySelectorAll('[data-auth-open]').forEach(btn => {
+            btn.addEventListener('click', () => openAuth(btn.dataset.authOpen));
+        });
 
-    function handleSaveMood() {
-        if (selectedMood) {
-            const notes = document.getElementById('moodNotes').value.trim();
-            logMood(selectedMood, notes);
-        }
-    }
+        // auth tabs
+        $('tabLogin').addEventListener('click', () => setAuthMode('login'));
+        $('tabSignup').addEventListener('click', () => setAuthMode('signup'));
+        $('authForm').addEventListener('submit', handleAuthSubmit);
 
-    function logMood(level, notes = '') {
-        const todayData = getTodayData();
-        todayData.mood = {
-            level,
-            notes,
-            timestamp: Date.now()
-        };
-        saveData();
-        updateAllDisplays();
-    }
+        // onboarding segmented controls
+        document.querySelectorAll('#segSex button').forEach(b => b.addEventListener('click', () => {
+            document.querySelectorAll('#segSex button').forEach(x => x.classList.remove('active'));
+            b.classList.add('active');
+            onboarding.sex = b.dataset.val;
+        }));
+        document.querySelectorAll('#segGoal button').forEach(b => b.addEventListener('click', () => {
+            document.querySelectorAll('#segGoal button').forEach(x => x.classList.remove('active'));
+            b.classList.add('active');
+            onboarding.goal = parseInt(b.dataset.val);
+        }));
+        $('onboardingForm').addEventListener('submit', handleOnboarding);
 
-    function handleModalExerciseSubmit(e) {
-        e.preventDefault();
-        
-        const todayData = getTodayData();
-        const entry = {
-            id: generateId(),
-            name: document.getElementById('modalExerciseName').value.trim(),
-            type: 'cardio',
-            duration: parseInt(document.getElementById('modalExerciseDuration').value) || 0,
-            calories: parseInt(document.getElementById('modalExerciseCalories').value) || 0,
-            intensity: 'medium',
-            timestamp: Date.now()
-        };
-        
-        if (entry.name && entry.duration > 0) {
-            todayData.exercises.push(entry);
-            saveData();
-            e.target.reset();
-            closeModal('exerciseModal');
-            updateAllDisplays();
-        }
-    }
+        // nav
+        $('sidebar').addEventListener('click', (e) => {
+            const item = e.target.closest('[data-section]');
+            if (item) switchSection(item.dataset.section);
+        });
 
-    function handleCustomSnackSubmit(e) {
-        e.preventDefault();
-        
-        const name = document.getElementById('customSnackName').value.trim();
-        const calories = parseInt(document.getElementById('customSnackCalories').value) || 0;
-        const protein = parseFloat(document.getElementById('customSnackProtein').value) || 0;
-        
-        if (name && calories > 0) {
-            const snack = {
-                id: generateId(),
-                name,
-                calories,
-                protein,
-                carbs: 0,
-                fat: 0
-            };
-            
-            state.snackPresets.push(snack);
-            savePresets();
-            renderCustomSnacks();
-            
-            addFoodEntry(snack, 'snacks');
-            e.target.reset();
-            closeModal('customSnackModal');
-        }
-    }
+        // date nav
+        $('datePrev').addEventListener('click', () => {
+            const d = new Date(selectedDate); d.setDate(d.getDate() - 1); setDate(d);
+        });
+        $('dateNext').addEventListener('click', () => {
+            const d = new Date(selectedDate); d.setDate(d.getDate() + 1); setDate(d);
+        });
+        $('dateToday').addEventListener('click', () => setDate(new Date()));
 
-    function renderCustomSnacks() {
-        const container = document.getElementById('snackPresets');
-        const defaultSnacks = 4;
-        
-        document.querySelectorAll('.snack-item').forEach((item, index) => {
-            if (index >= defaultSnacks) {
-                item.remove();
+        // settings & logout
+        $('settingsBtn').addEventListener('click', () => switchSection('settings'));
+        $('logoutBtn').addEventListener('click', logout);
+        $('settingsLogout').addEventListener('click', logout);
+
+        // water quick-add (delegated, includes dashboard buttons)
+        document.addEventListener('click', (e) => {
+            const wbtn = e.target.closest('[data-water]');
+            if (wbtn) addWater(parseInt(wbtn.dataset.water));
+        });
+
+        // meal add
+        document.addEventListener('click', (e) => {
+            const add = e.target.closest('[data-add-meal]');
+            if (add) {
+                $('foodMeal').value = add.dataset.addMeal;
+                openModal('foodModal');
             }
         });
-        
-        state.snackPresets.forEach(snack => {
-            const item = document.createElement('div');
-            item.className = 'snack-item';
-            item.dataset.name = snack.name;
-            item.dataset.calories = snack.calories;
-            item.dataset.protein = snack.protein;
-            item.dataset.carbs = snack.carbs;
-            item.dataset.fat = snack.fat;
-            item.innerHTML = `
-                <span class="snack-emoji">🍪</span>
-                <span class="snack-name">${escapeHtml(snack.name)}</span>
-                <span class="snack-cal">${snack.calories} kcal</span>
-            `;
-            item.addEventListener('click', () => {
-                addFoodEntry(snack, 'snacks');
-            });
-            container.appendChild(item);
-        });
-    }
 
-    function deleteFoodEntry(id) {
-        const todayData = getTodayData();
-        todayData.foods = todayData.foods.filter(f => f.id !== id);
-        saveData();
-        updateAllDisplays();
-    }
-
-    function deleteExerciseEntry(id) {
-        const todayData = getTodayData();
-        todayData.exercises = todayData.exercises.filter(e => e.id !== id);
-        saveData();
-        updateAllDisplays();
-    }
-
-    function startFasting() {
-        const todayData = getTodayData();
-        todayData.fasting = {
-            active: true,
-            startTime: Date.now()
-        };
-        saveData();
-        updateFastingDisplay();
-        startFastingTimer();
-    }
-
-    function stopFasting() {
-        const todayData = getTodayData();
-        todayData.fasting = {
-            active: false,
-            startTime: null,
-            completed: todayData.fasting.startTime ? Date.now() - todayData.fasting.startTime : 0
-        };
-        saveData();
-        updateFastingDisplay();
-        if (fastingInterval) {
-            clearInterval(fastingInterval);
-            fastingInterval = null;
-        }
-    }
-
-    function startFastingTimer() {
-        if (fastingInterval) {
-            clearInterval(fastingInterval);
-        }
-        
-        updateFastingDisplay();
-        
-        const todayData = getTodayData();
-        if (todayData.fasting && todayData.fasting.active) {
-            fastingInterval = setInterval(updateFastingDisplay, 1000);
-        }
-    }
-
-    function updateFastingDisplay() {
-        const todayData = getTodayData();
-        const fasting = todayData.fasting || { active: false, startTime: null };
-        
-        const stateIndicator = document.querySelector('.state-indicator');
-        const stateText = document.querySelector('.state-text');
-        const timerValue = document.querySelector('.timer-value');
-        const startBtn = document.getElementById('startFast');
-        const stopBtn = document.getElementById('stopFast');
-        
-        if (fasting.active && fasting.startTime) {
-            stateIndicator.classList.add('fasting');
-            stateText.textContent = 'Fasting';
-            startBtn.style.display = 'none';
-            stopBtn.style.display = 'block';
-            
-            const elapsed = Date.now() - fasting.startTime;
-            const hours = Math.floor(elapsed / 3600000);
-            const minutes = Math.floor((elapsed % 3600000) / 60000);
-            const seconds = Math.floor((elapsed % 60000) / 1000);
-            
-            timerValue.textContent = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-        } else {
-            stateIndicator.classList.remove('fasting');
-            stateText.textContent = 'Not Fasting';
-            timerValue.textContent = '00:00:00';
-            startBtn.style.display = 'block';
-            startBtn.style.flex = '1';
-            stopBtn.style.display = 'none';
-        }
-    }
-
-    function updateAllDisplays() {
-        updateCalorieDisplay();
-        updateMacroDisplay();
-        updateNutrientsDisplay();
-        updateMealDisplay();
-        updateExerciseDisplay();
-        updateBiometricsDisplay();
-        updateMoodDisplay();
-        updateFastingDisplay();
-        updateWeeklySummary();
-    }
-
-    function updateCalorieDisplay() {
-        const todayData = getTodayData();
-        const totals = calculateTotals(todayData);
-        
-        const consumed = totals.calories;
-        const goal = state.goals.calories;
-        const remaining = goal - consumed;
-        
-        document.getElementById('currentCal').textContent = consumed;
-        document.getElementById('goalCal').textContent = goal;
-        
-        const remainingEl = document.getElementById('remainingCal');
-        if (remaining >= 0) {
-            remainingEl.textContent = `${remaining} kcal remaining`;
-            remainingEl.classList.remove('over');
-        } else {
-            remainingEl.textContent = `${Math.abs(remaining)} kcal over`;
-            remainingEl.classList.add('over');
-        }
-        
-        const progressRing = document.getElementById('mainProgress');
-        const circumference = 2 * Math.PI * 90;
-        const percentage = Math.min((consumed / goal) * 100, 100);
-        const offset = circumference - (percentage / 100) * circumference;
-        
-        progressRing.style.strokeDashoffset = offset;
-        
-        progressRing.classList.remove('over', 'complete');
-        if (consumed > goal) {
-            progressRing.classList.add('over');
-        } else if (percentage >= 100) {
-            progressRing.classList.add('complete');
-        }
-    }
-
-    function calculateTotals(todayData) {
-        const foods = todayData.foods || [];
-        return foods.reduce((acc, food) => ({
-            calories: acc.calories + (food.calories || 0),
-            protein: acc.protein + (food.protein || 0),
-            carbs: acc.carbs + (food.carbs || 0),
-            fat: acc.fat + (food.fat || 0),
-            sugar: acc.sugar + (food.sugar || 0),
-            fiber: acc.fiber + (food.fiber || 0),
-            sodium: acc.sodium + (food.sodium || 0)
-        }), { calories: 0, protein: 0, carbs: 0, fat: 0, sugar: 0, fiber: 0, sodium: 0 });
-    }
-
-    function updateMacroDisplay() {
-        const todayData = getTodayData();
-        const totals = calculateTotals(todayData);
-        
-        document.getElementById('currentProtein').textContent = Math.round(totals.protein);
-        document.getElementById('currentCarbs').textContent = Math.round(totals.carbs);
-        document.getElementById('currentFat').textContent = Math.round(totals.fat);
-        
-        document.getElementById('goalProtein').textContent = state.goals.protein;
-        document.getElementById('goalCarbs').textContent = state.goals.carbs;
-        document.getElementById('goalFat').textContent = state.goals.fat;
-        
-        const proteinPercent = Math.min((totals.protein / state.goals.protein) * 100, 100);
-        const carbsPercent = Math.min((totals.carbs / state.goals.carbs) * 100, 100);
-        const fatPercent = Math.min((totals.fat / state.goals.fat) * 100, 100);
-        
-        document.getElementById('proteinBar').style.width = proteinPercent + '%';
-        document.getElementById('carbsBar').style.width = carbsPercent + '%';
-        document.getElementById('fatBar').style.width = fatPercent + '%';
-    }
-
-    function updateNutrientsDisplay() {
-        const todayData = getTodayData();
-        const totals = calculateTotals(todayData);
-        
-        document.getElementById('currentSugar').textContent = Math.round(totals.sugar);
-        document.getElementById('currentFiber').textContent = Math.round(totals.fiber);
-        document.getElementById('currentSodium').textContent = Math.round(totals.sodium);
-    }
-
-    function updateMealDisplay() {
-        const todayData = getTodayData();
-        const foods = todayData.foods || [];
-        
-        const meals = ['breakfast', 'lunch', 'dinner', 'snacks'];
-        const mealNames = {
-            breakfast: 'breakfast',
-            lunch: 'lunch',
-            dinner: 'dinner',
-            snacks: 'snacks'
-        };
-        
-        meals.forEach(meal => {
-            const mealFoods = foods.filter(f => f.mealType === meal);
-            const totalCal = mealFoods.reduce((sum, f) => sum + (f.calories || 0), 0);
-            
-            document.getElementById(meal + 'Cal').textContent = totalCal;
-            
-            const container = document.getElementById(meal + 'Items');
-            container.innerHTML = '';
-            
-            if (mealFoods.length === 0) {
-                container.innerHTML = '<p class="empty-meal">No items logged</p>';
-            } else {
-                mealFoods.forEach(food => {
-                    const item = document.createElement('div');
-                    item.className = 'meal-item';
-                    item.innerHTML = `
-                        <div class="meal-item-info">
-                            <div class="meal-item-name">${escapeHtml(food.name)}</div>
-                            <div class="meal-item-macros">P: ${food.protein}g | C: ${food.carbs}g | F: ${food.fat}g</div>
-                        </div>
-                        <span class="meal-item-cal">${food.calories} kcal</span>
-                        <button class="meal-item-delete" data-id="${food.id}">&times;</button>
-                    `;
-                    container.appendChild(item);
-                });
+        // delete food
+        document.addEventListener('click', (e) => {
+            const del = e.target.closest('[data-del-food]');
+            if (del) {
+                currentDay().foods = currentDay().foods.filter(f => f.id !== del.dataset.delFood);
+                saveUserData(); renderAll();
             }
         });
-        
-        document.querySelectorAll('.meal-item-delete').forEach(btn => {
+
+        // delete exercise
+        document.addEventListener('click', (e) => {
+            const del = e.target.closest('[data-del-exercise]');
+            if (del) {
+                currentDay().exercises = currentDay().exercises.filter(x => x.id !== del.dataset.delExercise);
+                saveUserData(); renderAll();
+            }
+        });
+
+        // delete water
+        document.addEventListener('click', (e) => {
+            const del = e.target.closest('[data-del-water]');
+            if (del) {
+                currentDay().water = currentDay().water.filter(w => w.id !== del.dataset.delWater);
+                saveUserData(); renderAll();
+            }
+        });
+
+        // micro category filter
+        $('microCategories').addEventListener('click', (e) => {
+            const cat = e.target.closest('[data-micro-cat]');
+            if (cat) {
+                microFilter = cat.dataset.microCat;
+                renderMicros();
+            }
+        });
+
+        // add exercise button
+        $('addExerciseBtn').addEventListener('click', () => openModal('exerciseModal'));
+        $('exerciseForm').addEventListener('submit', handleExerciseSubmit);
+        document.querySelectorAll('#exIntensity button').forEach(b => b.addEventListener('click', () => {
+            document.querySelectorAll('#exIntensity button').forEach(x => x.classList.remove('active'));
+            b.classList.add('active');
+            selectedIntensity = b.dataset.val;
+        }));
+
+        // forms
+        $('foodForm').addEventListener('submit', handleFoodSubmit);
+        $('weightForm').addEventListener('submit', handleWeightSubmit);
+        $('biometricsForm').addEventListener('submit', handleBiometricsSubmit);
+        $('goalsForm').addEventListener('submit', handleGoalsSubmit);
+
+        // mood
+        document.querySelectorAll('#moodSelector .mood-btn').forEach(btn => {
             btn.addEventListener('click', () => {
-                deleteFoodEntry(btn.dataset.id);
+                const level = parseInt(btn.dataset.mood);
+                currentDay().mood = {
+                    level,
+                    notes: $('moodNotes').value.trim(),
+                    time: Date.now(),
+                };
+                saveUserData(); renderAll();
+                showToast('Mood saved');
             });
+        });
+        $('saveMoodBtn').addEventListener('click', () => {
+            const active = document.querySelector('#moodSelector .mood-btn.active');
+            if (!active) { showToast('Select a mood first'); return; }
+            const level = parseInt(active.dataset.mood);
+            currentDay().mood = { level, notes: $('moodNotes').value.trim(), time: Date.now() };
+            saveUserData(); renderAll();
+            showToast('Mood saved');
+        });
+
+        // modal close buttons
+        document.querySelectorAll('[data-close]').forEach(btn => {
+            btn.addEventListener('click', () => closeModal(btn.dataset.close));
+        });
+        document.querySelectorAll('.modal').forEach(m => {
+            m.addEventListener('click', (e) => { if (e.target === m) m.classList.remove('active'); });
+        });
+
+        // collapsible micros
+        $('microCollapsible').querySelector('.collapsible-head').addEventListener('click', () => {
+            $('microCollapsible').classList.toggle('open');
         });
     }
 
-    function updateExerciseDisplay() {
-        const todayData = getTodayData();
-        const exercises = todayData.exercises || [];
-        
-        const totalBurned = exercises.reduce((sum, e) => sum + (e.calories || 0), 0);
-        const totalMinutes = exercises.reduce((sum, e) => sum + (e.duration || 0), 0);
-        
-        document.getElementById('totalBurned').textContent = totalBurned;
-        document.getElementById('totalMinutes').textContent = totalMinutes;
-        
-        const container = document.getElementById('exerciseList');
-        container.innerHTML = '';
-        
-        if (exercises.length === 0) {
-            container.innerHTML = '<p class="empty-message">No exercises logged today</p>';
-        } else {
-            exercises.forEach(exercise => {
-                const item = document.createElement('div');
-                item.className = 'exercise-item';
-                item.innerHTML = `
-                    <div class="exercise-icon">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M6.5 6.5L17.5 17.5M6.5 17.5L17.5 6.5"/>
-                        </svg>
-                    </div>
-                    <div class="exercise-info">
-                        <div class="exercise-name">${escapeHtml(exercise.name)}</div>
-                        <div class="exercise-details">${exercise.duration} min • ${exercise.intensity}</div>
-                    </div>
-                    <span class="exercise-cal">${exercise.calories} kcal</span>
-                    <button class="meal-item-delete" data-id="${exercise.id}">&times;</button>
-                `;
-                container.appendChild(item);
-            });
-        }
-        
-        container.querySelectorAll('.meal-item-delete').forEach(btn => {
-            btn.addEventListener('click', () => {
-                deleteExerciseEntry(btn.dataset.id);
-            });
-        });
+    /* ============ Build micro inputs ============ */
+    function buildMicroInputs() {
+        $('foodMicroInputs').innerHTML = MICROS.map(m => `
+            <div class="form-field">
+                <label for="foodMicro_${m.key}">${m.name} (${m.unit})</label>
+                <input type="number" id="foodMicro_${m.key}" min="0" step="0.1" placeholder="0">
+            </div>`).join('');
     }
 
-    function updateBiometricsDisplay() {
-        const todayData = getTodayData();
-        const biometrics = todayData.biometrics || {};
-        
-        const weightEl = document.getElementById('currentWeight');
-        const weightChangeEl = document.getElementById('weightChange');
-        
-        if (biometrics.weight) {
-            weightEl.textContent = biometrics.weight;
-            weightChangeEl.style.display = 'none';
-        } else {
-            weightEl.textContent = '--';
-        }
-        
-        if (biometrics.bodyFat) {
-            document.getElementById('bodyFat').value = biometrics.bodyFat;
-        }
-        
-        if (biometrics.measurements) {
-            if (biometrics.measurements.waist) document.getElementById('waist').value = biometrics.measurements.waist;
-            if (biometrics.measurements.chest) document.getElementById('chest').value = biometrics.measurements.chest;
-            if (biometrics.measurements.arms) document.getElementById('arms').value = biometrics.measurements.arms;
-            if (biometrics.measurements.thighs) document.getElementById('thighs').value = biometrics.measurements.thighs;
-        }
-        
-        if (biometrics.bloodPressure) {
-            document.getElementById('bpSystolic').value = biometrics.bloodPressure.systolic;
-            document.getElementById('bpDiastolic').value = biometrics.bloodPressure.diastolic;
-        }
-        
-        if (biometrics.heartRate) {
-            document.getElementById('heartRate').value = biometrics.heartRate;
-        }
-        
-        if (biometrics.sleep) {
-            document.getElementById('sleepHours').value = biometrics.sleep;
-        }
-    }
+    /* ============ Init ============ */
+    function init() {
+        buildMicroInputs();
+        setupGlobalEvents();
 
-    function updateMoodDisplay() {
-        const todayData = getTodayData();
-        const mood = todayData.mood;
-        
-        const display = document.getElementById('currentMoodDisplay');
-        
-        if (mood) {
-            const moodTexts = ['', 'Terrible', 'Bad', 'Okay', 'Good', 'Great'];
-            const moodEmojis = ['', '😫', '😔', '😐', '🙂', '😄'];
-            
-            const time = new Date(mood.timestamp);
-            const timeStr = time.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-            
-            display.innerHTML = `
-                <div class="current-mood">
-                    <span class="current-mood-emoji">${moodEmojis[mood.level]}</span>
-                    <div class="current-mood-info">
-                        <div class="current-mood-text">Feeling ${moodTexts[mood.level]}</div>
-                        <div class="current-mood-time">Logged at ${timeStr}</div>
-                    </div>
-                </div>
-                ${mood.notes ? `<p style="margin-top: 8px; font-size: 13px; color: var(--text-muted);">${escapeHtml(mood.notes)}</p>` : ''}
-            `;
-            
-            document.querySelectorAll('.mood-btn').forEach(btn => {
-                btn.classList.remove('active');
-                if (parseInt(btn.dataset.mood) === mood.level) {
-                    btn.classList.add('active');
-                }
-            });
-            selectedMood = mood.level;
-        } else {
-            display.innerHTML = '<p class="no-mood">No mood logged today</p>';
-        }
-    }
-
-    function updateWeeklySummary() {
-        let totalCalories = 0;
-        let totalWorkouts = 0;
-        let totalSleep = 0;
-        let daysWithData = 0;
-        let daysWithSleep = 0;
-        
-        for (let i = 0; i < 7; i++) {
-            const date = new Date();
-            date.setDate(date.getDate() - i);
-            const dateKey = date.toISOString().split('T')[0];
-            
-            if (state.entries[dateKey]) {
-                const data = state.entries[dateKey];
-                const foods = data.foods || [];
-                const calories = foods.reduce((sum, f) => sum + (f.calories || 0), 0);
-                
-                if (calories > 0) {
-                    totalCalories += calories;
-                    daysWithData++;
-                }
-                
-                if (data.exercises && data.exercises.length > 0) {
-                    totalWorkouts += data.exercises.length;
-                }
-                
-                if (data.biometrics && data.biometrics.sleep) {
-                    totalSleep += data.biometrics.sleep;
-                    daysWithSleep++;
+        // restore session
+        const sessionEmail = localStorage.getItem(SESSION_KEY);
+        if (sessionEmail) {
+            const user = getUsers().find(u => u.email === sessionEmail);
+            if (user) {
+                currentUser = user;
+                userData = loadUserData(user.email);
+                if (userData) {
+                    finishLogin();
+                    return;
                 }
             }
+            localStorage.removeItem(SESSION_KEY);
         }
-        
-        const avgCalories = daysWithData > 0 ? Math.round(totalCalories / daysWithData) : 0;
-        const avgSleep = daysWithSleep > 0 ? (totalSleep / daysWithSleep).toFixed(1) : '--';
-        
-        document.getElementById('avgCalories').textContent = avgCalories || '--';
-        document.getElementById('weeklyWorkouts').textContent = totalWorkouts;
-        document.getElementById('avgSleep').textContent = avgSleep;
+        showView('view-landing');
     }
 
     document.addEventListener('DOMContentLoaded', init);
